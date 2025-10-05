@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CNPC抽奖 | CNPC Lottery</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#9B2226',
+            secondary: '#1E1E1E',
+            accent: '#BB3E03',
+            light: '#F8F9FA',
+            dark: '#121212'
+          }
+        }
+      }
+    }
+  </script>
+  <style type="text/tailwindcss">
+    @layer utilities {
+      .content-auto {
+        content-visibility: auto;
+      }
+      .wheel-slice {
+        position: absolute;
+        width: 100%;
+        height: 100%;
+        clip-path: polygon(50% 50%, 50% 0%, 100% 0%, 100% 100%, 50% 100%);
+        transform-origin: center;
+      }
+      .pointer {
+        clip-path: polygon(50% 0%, 30% 100%, 70% 100%);
+        z-index: 10;
+      }
+      .btn-effect {
+        transition: all 0.2s ease;
+      }
+      .btn-effect:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+      }
+      .btn-effect:active {
+        transform: translateY(0);
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+      }
+      .prize-icon {
+        image-rendering: pixelated;
+        image-rendering: -moz-crisp-edges;
+        image-rendering: crisp-edges;
+      }
+      .shine-effect {
+        position: relative;
+        overflow: hidden;
+      }
+      .shine-effect::after {
+        content: '';
+        position: absolute;
+        top: -50%;
+        left: -50%;
+        width: 200%;
+        height: 200%;
+        background: linear-gradient(
+          to right,
+          rgba(255, 255, 255, 0) 0%,
+          rgba(255, 255, 255, 0.3) 50%,
+          rgba(255, 255, 255, 0) 100%
+        );
+        transform: rotate(30deg);
+        animation: shine 3s infinite;
+      }
+      @keyframes shine {
+        0% { transform: translateX(-100%) rotate(30deg); }
+        100% { transform: translateX(100%) rotate(30deg); }
+      }
+      .spin-animation {
+        transition: transform 5s cubic-bezier(0.17, 0.67, 0.12, 0.99);
+      }
+      .prize-appear {
+        animation: prizeAppear 0.5s ease-out forwards;
+        opacity: 0;
+        transform: scale(0.8);
+      }
+      @keyframes prizeAppear {
+        to { 
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+      .badge-pulse {
+        animation: pulse 2s infinite;
+      }
+      @keyframes pulse {
+        0% { opacity: 1; }
+        50% { opacity: 0.5; }
+        100% { opacity: 1; }
+      }
+      .modal-fade-in {
+        animation: modalFadeIn 0.3s ease-out forwards;
+      }
+      @keyframes modalFadeIn {
+        from { opacity: 0; transform: scale(0.9); }
+        to { opacity: 1; transform: scale(1); }
+      }
+      .tooltip {
+        position: relative;
+        display: inline-block;
+      }
+      .tooltip .tooltip-text {
+        visibility: hidden;
+        width: 200px;
+        background-color: #333;
+        color: #fff;
+        text-align: center;
+        border-radius: 6px;
+        padding: 5px;
+        position: absolute;
+        z-index: 1;
+        bottom: 125%;
+        left: 50%;
+        transform: translateX(-50%);
+        opacity: 0;
+        transition: opacity 0.3s;
+        font-size: 12px;
+        font-weight: normal;
+      }
+      .tooltip .tooltip-text::after {
+        content: "";
+        position: absolute;
+        top: 100%;
+        left: 50%;
+        margin-left: -5px;
+        border-width: 5px;
+        border-style: solid;
+        border-color: #333 transparent transparent transparent;
+      }
+      .tooltip:hover .tooltip-text {
+        visibility: visible;
+        opacity: 1;
+      }
+    }
+  </style>
+</head>
+<body class="bg-gradient-to-br from-dark to-secondary text-light min-h-screen flex flex-col">
+  <!-- 音效元素 -->
+  <audio id="spin-sound" preload="auto">
+    <source src="https://assets.mixkit.co/sfx/preview/mixkit-slot-machine-spin-1933.mp3" type="audio/mpeg">
+  </audio>
+  <audio id="win-sound" preload="auto">
+    <source src="https://assets.mixkit.co/sfx/preview/mixkit-winning-chimes-2015.mp3" type="audio/mpeg">
+  </audio>
+  <audio id="button-sound" preload="auto">
+    <source src="https://assets.mixkit.co/sfx/preview/mixkit-select-click-1109.mp3" type="audio/mpeg">
+  </audio>
+  <audio id="error-sound" preload="auto">
+    <source src="https://assets.mixkit.co/sfx/preview/mixkit-wrong-answer-fail-notification-946.mp3" type="audio/mpeg">
+  </audio>
+  <audio id="success-sound" preload="auto">
+    <source src="https://assets.mixkit.co/sfx/preview/mixkit-correct-answer-tone-2870.mp3" type="audio/mpeg">
+  </audio>
+
+  <header class="bg-secondary/80 backdrop-blur-md shadow-md py-4">
+    <div class="container mx-auto px-4">
+      <div class="flex justify-between items-center">
+        <h1 class="text-2xl font-bold flex items-center gap-2">
+          <i class="fa fa-trophy text-accent"></i>
+          <span data-i18n="header.title">CNPC抽奖</span>
+        </h1>
+        <div class="flex gap-3">
+          <a href="https://stevenzhang852.github.io/CNPC/CNPC.html" target="_blank" class="bg-accent hover:bg-accent/90 text-light px-3 py-1.5 text-sm btn-effect flex items-center gap-1">
+            <i class="fa fa-external-link"></i>
+            <span data-i18n="externalLink">CNPC官网</span>
+          </a>
+          <div class="flex gap-2">
+            <button id="lang-zh" class="bg-primary text-light px-3 py-1.5 text-sm btn-effect flex items-center gap-1">
+              <i class="fa fa-language"></i>中文
+            </button>
+            <button id="lang-en" class="bg-secondary text-light px-3 py-1.5 text-sm btn-effect flex items-center gap-1">
+              <i class="fa fa-language"></i>English
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 container mx-auto px-4 py-8">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <!-- 左侧：抽奖区 -->
+      <div class="lg:col-span-2 flex flex-col items-center">
+        <div class="relative w-full max-w-md aspect-square mb-8">
+          <div id="wheel" class="w-full h-full rounded-full overflow-hidden border-8 border-dark shadow-2xl">
+            <!-- 转盘切片将通过JS生成 -->
+          </div>
+          <!-- 转盘中心 -->
+          <div class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-12 h-12 bg-primary rounded-full z-10 shadow-lg flex items-center justify-center cursor-pointer" id="wheel-center">
+            <div class="w-8 h-8 bg-light rounded-full"></div>
+          </div>
+          <!-- 指针 -->
+          <div class="absolute top-0 left-1/2 transform -translate-x-1/2 -translate-y-1/4 w-8 h-16 bg-accent pointer"></div>
+        </div>
+
+        <div class="w-full max-w-xs text-center mb-6">
+          <div class="mb-4">
+            <span class="font-bold" id="ticket-count">0</span>
+            <span data-i18n="tickets">张抽奖券</span>
+            <span class="ml-2 text-xs px-2 py-0.5 bg-accent/80 rounded-full badge-pulse" data-i18n="ticketBadge">可抽奖</span>
+          </div>
+          
+          <button id="spin-button" class="bg-primary hover:bg-primary/90 text-light font-bold py-3 px-8 rounded-lg btn-effect text-lg w-full max-w-xs shadow-md shine-effect">
+            <span data-i18n="spin">开始抽奖</span>
+          </button>
+          
+          <button id="generate-code-btn" class="bg-accent hover:bg-accent/90 text-light font-bold py-2 px-6 rounded-lg btn-effect text-sm w-full max-w-xs mt-3 shadow-md">
+            <i class="fa fa-key mr-1"></i>
+            <span data-i18n="generateCode">生成兑换码</span>
+          </button>
+          
+          <div class="mt-4 p-3 bg-dark/50 rounded-lg text-sm">
+            <div class="mb-2 flex justify-between">
+              <span data-i18n="drawCode">兑换码：</span>
+              <div class="flex items-center gap-1">
+                <div class="tooltip">
+                  <i class="fa fa-info-circle text-accent"></i>
+                  <span class="tooltip-text" data-i18n="drawCodeTooltip">将你的抽奖券全部用光之后，点击生成兑换码按钮，并复制兑换码，写在一张纸条上交给69Andy69。</span>
+                </div>
+                <button id="copy-code-btn" class="text-accent hover:text-accent/80">
+                  <i class="fa fa-copy"></i>
+                </button>
+              </div>
+            </div>
+            <input type="text" id="draw-code" readonly class="w-full bg-dark/70 border border-gray-700 rounded px-2 py-1 text-sm focus:outline-none">
+            <div class="mt-2 text-xs text-gray-400 flex justify-between">
+              <span data-i18n="codeExpiry">过期时间：</span>
+              <span id="code-expiry-time">-</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- 右侧：兑换码和奖品 -->
+      <div class="flex flex-col gap-6">
+        <!-- 兑换码区域 -->
+        <div class="bg-secondary/80 backdrop-blur-sm rounded-lg p-6 shadow-lg">
+          <h2 class="text-xl font-bold mb-4 flex items-center gap-2">
+            <i class="fa fa-exchange text-accent"></i>
+            <span data-i18n="redeem.title">兑换抽奖码</span>
+          </h2>
+          
+          <div class="flex gap-2">
+            <input type="text" id="code-input" data-i18n-placeholder="codeInputPlaceholder" placeholder="请输入兑换码" 
+                  class="flex-1 px-4 py-2 bg-dark/70 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-light">
+            <div class="flex gap-1">
+              <button id="redeem-button" class="bg-accent hover:bg-accent/90 text-light font-bold px-4 py-2 rounded-lg btn-effect">
+                <span data-i18n="redeem.submit">兑换</span>
+              </button>
+              <div class="tooltip">
+                <button class="bg-gray-700 hover:bg-gray-600 text-light px-2 py-2 rounded-lg btn-effect">
+                  <i class="fa fa-question-circle"></i>
+                </button>
+                <span class="tooltip-text" data-i18n="redeemCodeTooltip">向69Andy69缴纳报名费之后，您会定期收到一张写着兑换码的纸条，兑换码限时30min使用，在本页面进行抽奖。</span>
+              </div>
+            </div>
+          </div>
+          
+          <div id="redeem-message" class="mt-3 p-3 rounded-lg hidden text-center"></div>
+        </div>
+        
+        <!-- 我的奖品 -->
+        <div class="bg-secondary/80 backdrop-blur-sm rounded-lg p-6 shadow-lg flex-1">
+          <h2 class="text-xl font-bold mb-4 flex items-center gap-2">
+            <i class="fa fa-gift text-accent"></i>
+            <span data-i18n="prizes.title">我的奖品</span>
+          </h2>
+          
+          <div id="prize-list" class="space-y-3 max-h-64 overflow-y-auto pr-2">
+            <!-- 奖品将动态添加到这里 -->
+            <div class="text-center text-gray-400 italic" data-i18n="prizes.empty">暂无奖品</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- 抽奖结果弹窗 -->
+  <div id="result-modal" class="fixed inset-0 bg-black/70 flex items-center justify-center z-50 hidden modal-fade-in">
+    <div class="bg-secondary rounded-lg p-6 max-w-md w-full mx-4 shadow-2xl">
+      <div class="flex justify-between items-center mb-4">
+        <h3 class="text-xl font-bold text-accent" data-i18n="congrats">恭喜您！</h3>
+        <button id="close-modal" class="text-gray-400 hover:text-light">
+          <i class="fa fa-times text-xl"></i>
+        </button>
+      </div>
+      
+      <div id="result-items" class="mb-6">
+        <!-- 抽奖结果将动态添加到这里 -->
+      </div>
+      
+      <button id="confirm-button" class="w-full bg-primary hover:bg-primary/90 text-light font-bold py-2 rounded-lg btn-effect">
+        <span data-i18n="close">关闭</span>
+      </button>
+    </div>
+  </div>
+
+  <footer class="bg-secondary/80 backdrop-blur-md py-6 mt-12 border-t border-gray-800">
+    <div class="container mx-auto px-4 text-center text-sm text-gray-400">
+      <p data-i18n="footer">CNPC 抽奖系统 &copy; 2023</p>
+    </div>
+  </footer>
+
+  <script>
+    // 奖品配置
+    const prizesConfig = [
+      { name: "apple", icon: "apple.png", color: "#FF6B6B" },
+      { name: "diamond", icon: "diamond.png", color: "#B9F2FF" },
+      { name: "armor", icon: "armor.png", color: "#4CC9F0" },
+      { name: "sword", icon: "sword.png", color: "#9D4EDD" },
+      { name: "emerald", icon: "emerald.png", color: "#55D6BE" },
+      { name: "experience", icon: "experience.png", color: "#FFC857" },
+      { name: "gold", icon: "gold.png", color: "#FFD700" },
+      { name: "iron", icon: "iron.png", color: "#A9A9A9" }
+    ];
+
+    // 状态管理
+    const appState = {
+      tickets: 0,
+      prizes: [],
+      usedCodes: [],
+      currentLang: 'zh',
+      isSpinning: false,
+      currentRotation: 0
+    };
+
+    // 国际化配置
+    const i18nConfig = {
+      zh: {
+        pageTitle: "CNPC抽奖",
+        header: {
+          title: "CNPC抽奖"
+        },
+        externalLink: "CNPC官网",
+        tickets: "张抽奖券",
+        ticketBadge: "可抽奖",
+        spin: "开始抽奖",
+        generateCode: "生成兑换码",
+        drawCode: "兑换码：",
+        codeExpiry: "过期时间：",
+        redeem: {
+          title: "兑换抽奖码",
+          submit: "兑换"
+        },
+        codeInputPlaceholder: "请输入兑换码",
+        prizes: {
+          title: "我的奖品",
+          empty: "暂无奖品"
+        },
+        history: "抽奖历史",
+        congrats: "恭喜您！",
+        close: "关闭",
+        footer: "CNPC 抽奖系统 &copy; 2023",
+        errors: {
+          noTickets: "没有足够的抽奖券",
+          invalidCode: "无效的兑换码",
+          usedCode: "该兑换码已被使用",
+          expiredCode: "该兑换码已过期",
+          noPrizesToGenerate: "没有可生成兑换码的奖品"
+        },
+        redeemSuccess: "兑换成功，获得 {count} 张抽奖券！",
+        codeGenerated: "兑换码已生成，奖品已清空",
+        copySuccess: "已复制",
+        prizesList: {
+          diamond: "钻石",
+          gold: "黄金",
+          iron: "铁块",
+          apple: "苹果",
+          sword: "钻石剑",
+          armor: "钻石盔甲",
+          emerald: "绿宝石",
+          experience: "附魔之瓶"
+        },
+        redeemCodeTooltip: "向69Andy69缴纳报名费之后，您会定期收到一张写着兑换码的纸条，兑换码限时30min使用，在本页面进行抽奖。",
+        drawCodeTooltip: "将你的抽奖券全部用光之后，点击生成兑换码按钮，并复制兑换码，写在一张纸条上交给69Andy69。"
+      },
+      en: {
+        pageTitle: "CNPC Lottery",
+        header: {
+          title: "CNPC Lottery"
+        },
+        externalLink: "CNPC Website",
+        tickets: "tickets",
+        ticketBadge: "Drawable",
+        spin: "Start Spin",
+        generateCode: "Generate Code",
+        drawCode: "Draw Code:",
+        codeExpiry: "Expires at:",
+        redeem: {
+          title: "Redeem Code",
+          submit: "Redeem"
+        },
+        codeInputPlaceholder: "Enter code",
+        prizes: {
+          title: "My Prizes",
+          empty: "No prizes yet"
+        },
+        history: "Draw History",
+        congrats: "Congratulations!",
+        close: "Close",
+        footer: "CNPC Lottery System &copy; 2023",
+        errors: {
+          noTickets: "Not enough tickets",
+          invalidCode: "Invalid code",
+          usedCode: "Code already used",
+          expiredCode: "Code expired",
+          noPrizesToGenerate: "No prizes to generate code"
+        },
+        redeemSuccess: "Successfully redeemed {count} tickets!",
+        codeGenerated: "Code generated, prizes cleared",
+        copySuccess: "Copied",
+        prizesList: {
+          diamond: "Diamond",
+          gold: "Gold",
+          iron: "Iron",
+          apple: "Apple",
+          sword: "Diamond Sword",
+          armor: "Diamond Armor",
+          emerald: "Emerald",
+          experience: "Enchanted Bottle"
+        },
+        redeemCodeTooltip: "After paying the registration fee to 69Andy69, you will regularly receive a note with a redemption code. The code is valid for 30 minutes and can be used on this page to draw prizes.",
+        drawCodeTooltip: "After using up all your lottery tickets, click the generate code button, copy the code, and write it on a note to give to 69Andy69."
+      }
+    };
+
+    // DOM元素引用
+    const domElements = {
+      wheel: document.getElementById('wheel'),
+      spinButton: document.getElementById('spin-button'),
+      wheelCenter: document.getElementById('wheel-center'),
+      ticketCount: document.getElementById('ticket-count'),
+      codeInput: document.getElementById('code-input'),
+      redeemButton: document.getElementById('redeem-button'),
+      redeemMessage: document.getElementById('redeem-message'),
+      prizeList: document.getElementById('prize-list'),
+      resultModal: document.getElementById('result-modal'),
+      resultItems: document.getElementById('result-items'),
+      closeModal: document.getElementById('close-modal'),
+      confirmButton: document.getElementById('confirm-button'),
+      generateCodeBtn: document.getElementById('generate-code-btn'),
+      drawCode: document.getElementById('draw-code'),
+      codeExpiryTime: document.getElementById('code-expiry-time'),
+      copyCodeBtn: document.getElementById('copy-code-btn'),
+      langZhBtn: document.getElementById('lang-zh'),
+      langEnBtn: document.getElementById('lang-en'),
+      // 音效元素
+      sounds: {
+        spin: document.getElementById('spin-sound'),
+        win: document.getElementById('win-sound'),
+        button: document.getElementById('button-sound'),
+        error: document.getElementById('error-sound'),
+        success: document.getElementById('success-sound')
+      }
+    };
+
+    // 编码解码工具类
+    class CodeHandler {
+      static VERSION = "v4";
+      
+      static generateCode(data, type = "prize", expiryMinutes = 30) {
+        const timestamp = new Date().getTime();
+        const expiryTime = timestamp + expiryMinutes * 60 * 1000;
+        
+        let dataStr;
+        if (type === "prize") {
+          dataStr = Array.isArray(data) ? data.map(p => p.name).join(',') : data;
+        } else {
+          dataStr = `tickets:${data}`;
+        }
+        
+        const payload = `${this.VERSION}|${type}|${dataStr}|${timestamp}|${expiryTime}`;
+        const checksum = btoa(String(payload.length % 16));
+        return {
+          code: btoa(`${payload}|${checksum}`),
+          expiryTime
+        };
+      }
+      
+      static decodeCode(code) {
+        try {
+          const decoded = atob(code);
+          const [version, type, dataStr, timestampStr, expiryTimeStr, checksum] = decoded.split('|');
+          
+          if (version !== this.VERSION) {
+            throw new Error("不支持的版本 | Unsupported version");
+          }
+          
+          const payloadToCheck = `${version}|${type}|${dataStr}|${timestampStr}|${expiryTimeStr}`;
+          const calculatedChecksum = btoa(String(payloadToCheck.length % 16));
+          if (calculatedChecksum !== checksum) {
+            throw new Error("校验失败 | Validation failed");
+          }
+          
+          let data;
+          if (type === "prize") {
+            data = dataStr.split(',');
+          } else {
+            data = parseInt(dataStr.split(':')[1]) || 0;
+          }
+          
+          return {
+            version,
+            type,
+            data,
+            timestamp: parseInt(timestampStr),
+            expiryTime: parseInt(expiryTimeStr)
+          };
+        } catch (error) {
+          throw new Error(`解码失败: ${error.message}`);
+        }
+      }
+      
+      static isExpired(expiryTime) {
+        return new Date().getTime() > expiryTime;
+      }
+    }
+
+    // 初始化圆形转盘
+    function initWheel() {
+      const sliceAngle = 360 / prizeConfig.length;
+      
+      prizeConfig.forEach((prize, index) => {
+        const slice = document.createElement('div');
+        const rotation = index * sliceAngle;
+        
+        slice.className = 'wheel-slice';
+        slice.style.transform = `rotate(${rotation}deg)`;
+        slice.style.backgroundColor = prize.color;
+        
+        // 添加奖品图标
+        const iconContainer = document.createElement('div');
+        iconContainer.className = 'absolute w-1/2 h-1/2 top-0 left-1/2 transform -translate-x-1/2';
+        iconContainer.style.transformOrigin = 'center bottom';
+        iconContainer.style.transform = `rotate(${sliceAngle/2}deg)`;
+        
+        const icon = document.createElement('img');
+        icon.src = prize.icon;
+        icon.alt = prize.name;
+        icon.className = 'prize-icon w-12 h-12 mx-auto mt-4';
+        
+        iconContainer.appendChild(icon);
+        slice.appendChild(iconContainer);
+        domElements.wheel.appendChild(slice);
+      });
+    }
+
+    // 更新抽奖券数量
+    function updateTicketCount() {
+      domElements.ticketCount.textContent = appState.tickets;
+    }
+
+    // 更新奖品列表
+    function updatePrizeList() {
+      if (appState.prizes.length === 0) {
+        domElements.prizeList.innerHTML = `<div class="text-center text-gray-400 italic" data-i18n="prizes.empty">${i18nConfig[appState.currentLang].prizes.empty}</div>`;
+        return;
+      }
+      
+      domElements.prizeList.innerHTML = '';
+      
+      appState.prizes.forEach((prize) => {
+        const prizeEl = document.createElement('div');
+        prizeEl.className = 'flex items-center gap-3 p-2 bg-dark/30 rounded-lg hover:bg-dark/50 transition-colors';
+        
+        const icon = document.createElement('img');
+        icon.src = prize.icon;
+        icon.alt = i18nConfig[appState.currentLang].prizesList[prize.name];
+        icon.className = 'prize-icon w-10 h-10';
+        
+        const name = document.createElement('span');
+        name.textContent = i18nConfig[appState.currentLang].prizesList[prize.name];
+        
+        prizeEl.appendChild(icon);
+        prizeEl.appendChild(name);
+        domElements.prizeList.appendChild(prizeEl);
+      });
+    }
+
+    // 转盘抽奖
+    function spinWheel() {
+      if (appState.tickets <= 0) {
+        domElements.sounds.error.play();
+        showRedeemMessage(i18nConfig[appState.currentLang].errors.noTickets, 'error');
+        return;
+      }
+      
+      if (appState.isSpinning) return;
+      
+      appState.isSpinning = true;
+      appState.tickets--;
+      updateTicketCount();
+      
+      domElements.spinButton.disabled = true;
+      domElements.spinButton.classList.add('opacity-70', 'cursor-not-allowed');
+      domElements.spinButton.classList.remove('shine-effect');
+      
+      // 播放转盘音效
+      domElements.sounds.spin.currentTime = 0;
+      domElements.sounds.spin.play();
+      
+      // 随机选择奖品并计算精确角度
+      const sliceAngle = 360 / prizeConfig.length;
+      const randomIndex = Math.floor(Math.random() * prizeConfig.length);
+      const selectedPrize = prizeConfig[randomIndex];
+      
+      // 计算精确的结束角度，确保指针指向选中奖品的中心
+      const targetRotation = appState.currentRotation + 3600 + (360 - (randomIndex * sliceAngle + sliceAngle / 2));
+      
+      // 应用动画
+      domElements.wheel.style.transform = `rotate(${targetRotation}deg)`;
+      domElements.wheel.classList.add('spin-animation');
+      
+      // 更新当前旋转角度
+      appState.currentRotation = targetRotation % 360;
+      
+      // 添加到奖品列表
+      appState.prizes.push(selectedPrize);
+      
+      // 延迟显示结果
+      setTimeout(() => {
+        // 播放中奖音效
+        domElements.sounds.win.currentTime = 0;
+        domElements.sounds.win.play();
+        
+        domElements.resultItems.innerHTML = '';
+        
+        const prizeContainer = document.createElement('div');
+        prizeContainer.className = 'flex items-center gap-3 mb-2 prize-appear';
+        prizeContainer.style.animationDelay = '0.1s';
+        
+        const icon = document.createElement('img');
+        icon.src = selectedPrize.icon;
+        icon.alt = i18nConfig[appState.currentLang].prizesList[selectedPrize.name];
+        icon.className = 'prize-icon w-16 h-16 transform transition-transform duration-500 hover:scale-110';
+        
+        const name = document.createElement('p');
+        name.className = 'text-lg font-bold';
+        name.textContent = i18nConfig[appState.currentLang].prizesList[selectedPrize.name];
+        
+        prizeContainer.appendChild(icon);
+        prizeContainer.appendChild(name);
+        domElements.resultItems.appendChild(prizeContainer);
+        
+        domElements.resultModal.classList.remove('hidden');
+        updatePrizeList();
+        
+        appState.isSpinning = false;
+        domElements.spinButton.disabled = false;
+        domElements.spinButton.classList.remove('opacity-70', 'cursor-not-allowed');
+        domElements.spinButton.classList.add('shine-effect');
+        domElements.wheel.classList.remove('spin-animation');
+      }, 5000);
+    }
+
+    // 生成兑换码
+    function generateCodeFromPrizes() {
+      if (appState.prizes.length === 0) {
+        domElements.sounds.error.play();
+        showRedeemMessage(i18nConfig[appState.currentLang].errors.noPrizesToGenerate, 'error');
+        return;
+      }
+      
+      // 播放按钮音效
+      domElements.sounds.button.currentTime = 0;
+      domElements.sounds.button.play();
+      
+      domElements.generateCodeBtn.classList.add('scale-95');
+      setTimeout(() => {
+        domElements.generateCodeBtn.classList.remove('scale-95');
+      }, 200);
+      
+      const { code, expiryTime } = CodeHandler.generateCode(appState.prizes, "prize", 30);
+      domElements.drawCode.value = code;
+      
+      // 格式化过期时间
+      const options = { 
+        year: 'numeric', 
+        month: '2-digit', 
+        day: '2-digit', 
+        hour: '2-digit', 
+        minute: '2-digit' 
+      };
+      domElements.codeExpiryTime.textContent = new Date(expiryTime).toLocaleString(appState.currentLang === 'zh' ? 'zh-CN' : 'en-US', options);
+      
+      // 清空奖品列表
+      appState.prizes = [];
+      updatePrizeList();
+      
+      domElements.sounds.success.play();
+      showRedeemMessage(i18nConfig[appState.currentLang].codeGenerated, 'success');
+    }
+
+    // 复制兑换码
+    function copyDrawCode() {
+      const code = domElements.drawCode.value;
+      if (!code) return;
+      
+      // 播放按钮音效
+      domElements.sounds.button.currentTime = 0;
+      domElements.sounds.button.play();
+      
+      domElements.drawCode.select();
+      document.execCommand('copy');
+      
+      const originalText = domElements.copyCodeBtn.innerHTML;
+      domElements.copyCodeBtn.innerHTML = `<i class="fa fa-check"></i>`;
+      
+      setTimeout(() => {
+        domElements.copyCodeBtn.innerHTML = originalText;
+      }, 1500);
+      
+      domElements.sounds.success.play();
+      showRedeemMessage(i18nConfig[appState.currentLang].copySuccess, 'success');
+    }
+
+    // 兑换抽奖码
+    function redeemCode() {
+      const code = domElements.codeInput.value.trim();
+      
+      if (!code) {
+        domElements.sounds.error.play();
+        showRedeemMessage(i18nConfig[appState.currentLang].errors.invalidCode, 'error');
+        return;
+      }
+      
+      if (appState.usedCodes.includes(code)) {
+        domElements.sounds.error.play();
+        showRedeemMessage(i18nConfig[appState.currentLang].errors.usedCode, 'error');
+        return;
+      }
+      
+      try {
+        // 播放按钮音效
+        domElements.sounds.button.currentTime = 0;
+        domElements.sounds.button.play();
+        
+        const result = CodeHandler.decodeCode(code);
+        
+        if (CodeHandler.isExpired(result.expiryTime)) {
+          domElements.sounds.error.play();
+          showRedeemMessage(i18nConfig[appState.currentLang].errors.expiredCode, 'error');
+          return;
+        }
+        
+        if (result.type === "ticket") {
+          appState.tickets += result.data;
+          updateTicketCount();
+          domElements.sounds.success.play();
+          showRedeemMessage(i18nConfig[appState.currentLang].redeemSuccess.replace('{count}', result.data));
+        } else if (result.type === "prize") {
+          result.data.forEach(prizeKey => {
+            const prize = prizeConfig.find(p => p.name === prizeKey);
+            if (prize) appState.prizes.push(prize);
+          });
+          updatePrizeList();
+          domElements.sounds.success.play();
+          showRedeemMessage(appState.currentLang === 'zh' ? 
+            `成功兑换 ${result.data.length} 个奖品` : 
+            `Successfully redeemed ${result.data.length} prizes`);
+        }
+        
+        appState.usedCodes.push(code);
+        domElements.codeInput.value = "";
+      } catch (e) {
+        domElements.sounds.error.play();
+        showRedeemMessage(i18nConfig[appState.currentLang].errors.invalidCode, 'error');
+      }
+    }
+
+    // 显示兑换消息
+    function showRedeemMessage(message, type = 'success') {
+      domElements.redeemMessage.textContent = message;
+      domElements.redeemMessage.classList.remove('hidden', 'bg-green-900/30', 'bg-red-900/30', 'text-green-400', 'text-red-400');
+      
+      if (type === 'success') {
+        domElements.redeemMessage.classList.add('bg-green-900/30', 'text-green-400');
+      } else {
+        domElements.redeemMessage.classList.add('bg-red-900/30', 'text-red-400');
+      }
+      
+      setTimeout(() => {
+        domElements.redeemMessage.classList.add('opacity-0');
+        setTimeout(() => {
+          domElements.redeemMessage.classList.add('hidden');
+          domElements.redeemMessage.classList.remove('opacity-0');
+        }, 300);
+      }, 3000);
+    }
+
+    // 关闭结果弹窗
+    function closeResultModal() {
+      domElements.sounds.button.currentTime = 0;
+      domElements.sounds.button.play();
+      domElements.resultModal.classList.add('hidden');
+    }
+
+    // 切换语言
+    function switchLanguage(lang) {
+      if (appState.currentLang === lang) return;
+      
+      // 播放按钮音效
+      domElements.sounds.button.currentTime = 0;
+      domElements.sounds.button.play();
+      
+      appState.currentLang = lang;
+      updateLanguage();
+      
+      // 更新按钮样式
+      domElements.langZhBtn.classList.toggle('bg-primary', lang === 'zh');
+      domElements.langZhBtn.classList.toggle('bg-secondary', lang !== 'zh');
+      domElements.langEnBtn.classList.toggle('bg-primary', lang === 'en');
+      domElements.langEnBtn.classList.toggle('bg-secondary', lang !== 'en');
+    }
+
+    // 自动检测系统语言
+    function detectSystemLanguage() {
+      const userLang = navigator.language || navigator.userLanguage;
+      return userLang.startsWith('zh') ? 'zh' : 'en';
+    }
+
+    // 更新语言显示
+    function updateLanguage() {
+      const elements = document.querySelectorAll('[data-i18n]');
+      elements.forEach(el => {
+        const keys = el.getAttribute('data-i18n').split('.');
+        let value = i18nConfig[appState.currentLang];
+        
+        for (const key of keys) {
+          value = value[key];
+          if (!value) break;
+        }
+        
+        if (value) el.textContent = value;
+      });
+      
+      const placeholderElements = document.querySelectorAll('[data-i18n-placeholder]');
+      placeholderElements.forEach(el => {
+        const key = el.getAttribute('data-i18n-placeholder');
+        el.placeholder = i18nConfig[appState.currentLang][key];
+      });
+      
+      document.querySelectorAll('.prize-icon').forEach(icon => {
+        const prizeName = icon.alt.split(' ')[0];
+        if (i18nConfig[appState.currentLang].prizesList[prizeName]) {
+          icon.alt = i18nConfig[appState.currentLang].prizesList[prizeName];
+        }
+      });
+    }
+
+    // 初始化应用
+    function initApp() {
+      // 自动检测并设置语言
+      appState.currentLang = detectSystemLanguage();
+      
+      initWheel();
+      updateTicketCount();
+      updatePrizeList();
+      updateLanguage();
+      
+      // 设置语言按钮初始状态
+      domElements.langZhBtn.classList.toggle('bg-primary', appState.currentLang === 'zh');
+      domElements.langZhBtn.classList.toggle('bg-secondary', appState.currentLang !== 'zh');
+      domElements.langEnBtn.classList.toggle('bg-primary', appState.currentLang === 'en');
+      domElements.langEnBtn.classList.toggle('bg-secondary', appState.currentLang !== 'en');
+      
+      document.body.style.opacity = '0';
+      document.body.style.transition = 'opacity 0.5s ease';
+      setTimeout(() => {
+        document.body.style.opacity = '1';
+      }, 100);
+    }
+
+    // 事件监听
+    domElements.spinButton.addEventListener('click', spinWheel);
+    domElements.wheelCenter.addEventListener('click', spinWheel); // 点击转盘中心也可以抽奖
+    domElements.redeemButton.addEventListener('click', redeemCode);
+    domElements.codeInput.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') redeemCode();
+    });
+    domElements.closeModal.addEventListener('click', closeResultModal);
+    domElements.confirmButton.addEventListener('click', closeResultModal);
+    domElements.generateCodeBtn.addEventListener('click', generateCodeFromPrizes);
+    domElements.copyCodeBtn.addEventListener('click', copyDrawCode);
+    domElements.langZhBtn.addEventListener('click', () => switchLanguage('zh'));
+    domElements.langEnBtn.addEventListener('click', () => switchLanguage('en'));
+
+    // 初始化应用
+    initApp();
+  </script>
+</body>
+</html>
